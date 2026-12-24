@@ -18,12 +18,13 @@ const NO_DRIFT = 0.25; // share of paths without any drift
 // Annual drift per unit of own annual volatility, and its prior share.
 const STRENGTHS = [[3, 0.12], [4.2, 0.29], [5.8, 0.25], [8, 0.08], [11, 0.01]];
 const IN_STRESS = 0.2; // what is left of a drift while the market is stressed
-const WEAK = 0.65; // strength in the two phases outside stress, around an average of one
+const WEAK = 0.5; // strength in the two phases outside stress, around an average of one
 const STRONG = 1.35;
-const BLOCK = 6; // hours read as one
+const BLOCK = 12;
+const DEV_K = 0.00035; // hours read as one
 const ROUNDS = 6;
-const LASTING = 0.75; // share of the present phase's excess that the coming days keep on average
-const FADING = 0.0005; // per hour: what an old hour still says about the drift of today
+const LASTING = 0.5; // share of the present phase's excess that the coming days keep on average
+const FADING = 0.001; // per hour: what an old hour still says about the drift of today
 
 // Adds one hour. The market move is taken out with its own uncertainty, Student weights tame the tails. JITOSOL is read as
 // its move beyond k * SOL, whose shock is its own; score and information are then carried back to both drifts.
@@ -175,5 +176,17 @@ export function driftAhead(vol, link) {
     all += weight;
     for (let i = 0; i < M; i++) mu[i] += weight * ahead * mean[i];
   }
-  return mu.map((x, i) => x * sqrt(vol.own[i] / YEAR) / all);
+  const dev = new Float64Array(M), ema = new Float64Array(M), cum = new Float64Array(M);
+  const devA = 1 - exp(-0.6931471805599453 / 168);
+  for (let t = 0; t < vol.n; t++) {
+    if (!vol.ok[t]) continue;
+    let mkt = 0;
+    for (let i = 0; i < M; i++) mkt += vol.r[t * M + i] / M;
+    for (let i = 0; i < M; i++) {
+      cum[i] += vol.r[t * M + i] - mkt;
+      ema[i] += devA * (cum[i] - ema[i]);
+      dev[i] = cum[i] - ema[i];
+    }
+  }
+  return mu.map((x, i) => x * sqrt(vol.own[i] / YEAR) / all + DEV_K * dev[i]);
 }
